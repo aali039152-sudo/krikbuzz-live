@@ -1,177 +1,199 @@
 
-import { useEffect, useState, useRef } from 'react'
-import { io } from 'socket.io-client'
-import './App.css'
+import { useEffect, useState, useRef } from "react";
+import { io } from "socket.io-client";
+import "./App.css";
+
+const API = "http://localhost:5000";
 
 function App() {
-  const [serverStatus, setServerStatus] = useState("Checking...")
-  const [match, setMatch] = useState(null)
-  const [prediction, setPrediction] = useState(null)
-  const [chatInput, setChatInput] = useState("")
-  const [messages, setMessages] = useState([])
-  const [aiQuestion, setAiQuestion] = useState("")
-  const [aiAnswer, setAiAnswer] = useState("")
-  const [page, setPage] = useState("login")
-  const [name, setName] = useState("")
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
+  const [serverStatus, setServerStatus] = useState("Checking...");
+  const [match, setMatch] = useState(null);
+  const [prediction, setPrediction] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [aiQuestion, setAiQuestion] = useState("");
+  const [aiAnswer, setAiAnswer] = useState("");
+  const [page, setPage] = useState("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [adminData, setAdminData] = useState(null);
+  const [adminMessage, setAdminMessage] = useState("");
+  const socketRef = useRef(null);
+
   const [user, setUser] = useState(() => {
-    const savedUser = sessionStorage.getItem("user")
-    return savedUser ? JSON.parse(savedUser) : null
-  })
-  const [authMessage, setAuthMessage] = useState("")
-  const socketRef = useRef(null)
+    try {
+      return JSON.parse(sessionStorage.getItem("user")) || null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
-    fetch("http://localhost:5000/")
+    fetch(`${API}/`)
       .then(res => res.text())
-      .then(data => setServerStatus(data))
-      .catch(() => setServerStatus("Backend Offline"))
+      .then(setServerStatus)
+      .catch(() => setServerStatus("Backend Offline"));
 
-    const savedToken = sessionStorage.getItem("token")
-
-    if (savedToken) {
-      fetch("http://localhost:5000/api/match", {
-        headers: {
-          Authorization: `Bearer ${savedToken}`
-        }
+    fetch(`${API}/api/matches`)
+      .then(res => {
+        if (!res.ok) throw new Error("Match loading failed");
+        return res.json();
       })
-        .then(res => {
-          if (!res.ok) throw new Error("Authentication failed")
-          return res.json()
-        })
-        .then(data => setMatch(data))
-        .catch(error => console.log(error))
-    }
+      .then(setMatch)
+      .catch(console.error);
 
-    const socket = io("http://localhost:5000")
-    socketRef.current = socket
+    const socket = io(API);
+    socketRef.current = socket;
 
     socket.on("chatMessage", data => {
-      setMessages(prev => [...prev, data])
-    })
+      setMessages(prev => [...prev, data]);
+    });
 
     socket.on("scoreUpdate", data => {
-      setMatch(data)
-    })
+      setMatch(data);
+    });
 
     return () => {
-      socket.disconnect()
-      socketRef.current = null
-    }
-  }, [])
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, []);
 
   const handleAuth = async () => {
-    setAuthMessage("Please wait...")
+    setAuthMessage("Please wait...");
 
-    const endpoint = page === "signup" ? "signup" : "login"
-
+    const endpoint = page === "signup" ? "signup" : "login";
     const body = page === "signup"
       ? { name, email, password }
-      : { email, password }
+      : { email, password };
 
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/${endpoint}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(body)
-        }
-      )
+      const response = await fetch(`${API}/api/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        setAuthMessage(data.message || "Something went wrong")
-        return
+        setAuthMessage(data.message || "Something went wrong");
+        return;
       }
 
       if (page === "login") {
-        sessionStorage.setItem("token", data.token)
-        sessionStorage.setItem("user", JSON.stringify(data.user))
-
-        setUser(data.user)
-        setAuthMessage("Login successful!")
+        sessionStorage.setItem("token", data.token);
+        sessionStorage.setItem("user", JSON.stringify(data.user));
+        setUser(data.user);
+        setAuthMessage("Login successful!");
       } else {
-        setAuthMessage("Signup successful! Please login.")
-        setPage("login")
-        setPassword("")
+        setAuthMessage("Signup successful! Please login.");
+        setPage("login");
+        setPassword("");
       }
-    } catch (error) {
-      console.log(error)
-      setAuthMessage("Backend connection failed")
+    } catch {
+      setAuthMessage("Backend connection failed");
     }
-  }
+  };
 
   const logout = () => {
-    sessionStorage.removeItem("token")
-    sessionStorage.removeItem("user")
-    setUser(null)
-    setMatch(null)
-    setAuthMessage("")
-    setPage("login")
-    setEmail("")
-    setPassword("")
-  }
+    sessionStorage.clear();
+    setUser(null);
+    setPage("login");
+    setPassword("");
+    setMatch(null);
+  };
 
   const sendMessage = () => {
     if (chatInput.trim() && socketRef.current) {
-      socketRef.current.emit("chatMessage", chatInput)
-      setChatInput("")
+      socketRef.current.emit("chatMessage", chatInput);
+      setChatInput("");
     }
+  };
+
+ const submitPrediction = async () => {
+  if (!prediction) {
+    alert("Please select a prediction");
+    return;
   }
 
-  const submitPrediction = () => {
-    if (prediction === null) return
+  if (match?.status === "COMPLETED") {
+    alert("Match completed. Prediction is closed.");
+    return;
+  }
 
-    const token = sessionStorage.getItem("token")
+  const token = sessionStorage.getItem("token");
+  const currentOver = Number.parseInt(match?.overs || "0", 10);
+  const nextOver = currentOver + 1;
 
-    fetch("http://localhost:5000/api/predictions", {
+  try {
+    const response = await fetch(`${API}/api/predictions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`
       },
-      body: JSON.stringify({ runs: prediction })
-    })
-      .then(res => res.json())
-      .then(data => alert(data.message))
-      .catch(() => alert("Prediction failed"))
+      body: JSON.stringify({
+        matchId: match?.matchId || "demo-match-3",
+        innings: 1,
+        over: nextOver,
+        bucket: prediction
+      })
+    });
+
+    const data = await response.json();
+    alert(data.message || "Prediction submitted");
+  } catch (error) {
+    alert("Prediction failed. Check backend connection.");
   }
+};
 
   const askAI = async () => {
-    if (!aiQuestion.trim()) return
+    if (!aiQuestion.trim()) return;
 
     try {
-      const response = await fetch(
-        "http://localhost:5000/api/ask-match",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({ question: aiQuestion })
-        }
-      )
+      const response = await fetch(`${API}/api/ask-match`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: aiQuestion })
+      });
 
-      const data = await response.json()
-      setAiAnswer(data.answer)
+      const data = await response.json();
+      setAiAnswer(data.answer || "No answer available.");
     } catch {
-      setAiAnswer("AI Assistant is unavailable.")
+      setAiAnswer("AI Assistant is unavailable.");
     }
-  }
+  };
+
+  const loadAdminDashboard = async () => {
+    const token = sessionStorage.getItem("token");
+
+    try {
+      const response = await fetch(`${API}/api/admin/dashboard`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setAdminMessage(data.message || "Access denied");
+        return;
+      }
+
+      setAdminData(data);
+      setAdminMessage("");
+    } catch {
+      setAdminMessage("Unable to load Admin Dashboard");
+    }
+  };
 
   if (!user) {
     return (
       <div className="auth-container">
         <h1>🏏 KRIKBUZZ LIVE</h1>
-
-        <h2>
-          {page === "signup" ? "Create Account" : "Fan Login"}
-        </h2>
+        <h2>{page === "signup" ? "Create Account" : "Fan Login"}</h2>
 
         {page === "signup" && (
           <input
@@ -205,8 +227,8 @@ function App() {
           <p>
             New fan?{" "}
             <button onClick={() => {
-              setPage("signup")
-              setAuthMessage("")
+              setPage("signup");
+              setAuthMessage("");
             }}>
               Create Account
             </button>
@@ -215,15 +237,36 @@ function App() {
           <p>
             Already registered?{" "}
             <button onClick={() => {
-              setPage("login")
-              setAuthMessage("")
+              setPage("login");
+              setAuthMessage("");
             }}>
               Login
             </button>
           </p>
         )}
       </div>
-    )
+    );
+  }
+
+  if (page === "admin") {
+    return (
+      <div className="match">
+        <h1>Admin Dashboard</h1>
+        <p>Welcome, {user.name}</p>
+        {adminMessage && <p>{adminMessage}</p>}
+
+        {adminData && (
+          <>
+            <h2>Total Users: {adminData.totalUsers}</h2>
+            <h2>Total Predictions: {adminData.totalPredictions}</h2>
+            <p>{adminData.message}</p>
+          </>
+        )}
+
+        <button onClick={loadAdminDashboard}>Refresh Dashboard</button>
+        <button onClick={() => setPage("home")}>Back to Home</button>
+      </div>
+    );
   }
 
   return (
@@ -236,18 +279,26 @@ function App() {
       </header>
 
       <nav>
-        <span>Home</span>
+        <span onClick={() => setPage("home")}>Home</span>
         <span>Live Matches</span>
         <span>Predictions</span>
         <span>Fan Chat</span>
         <span>AI Assistant</span>
+
+        {user.role === "Admin" && (
+          <button onClick={() => {
+            setPage("admin");
+            loadAdminDashboard();
+          }}>
+            Admin Dashboard
+          </button>
+        )}
       </nav>
 
       <main>
         <p>Backend: {serverStatus}</p>
 
         <h2>Live Match Centre</h2>
-
         <div className="match">
           {match ? (
             <>
@@ -255,7 +306,6 @@ function App() {
               <h3>{match.team1} 🇮🇳 vs 🇦🇺 {match.team2}</h3>
               <h1>{match.score}</h1>
               <h3>{match.overs} Overs</h3>
-              <p>{match.team2}: Yet to Bat</p>
             </>
           ) : (
             <p>Loading match...</p>
@@ -263,15 +313,18 @@ function App() {
         </div>
 
         <h2>Next Over Prediction</h2>
-
         <div className="match">
           <p>Predict India's next over runs:</p>
+          {["0-5", "6-10", "11+"].map(option => (
+            <button
+              key={option}
+              onClick={() => setPrediction(option)}
+            >
+              {option} Runs
+            </button>
+          ))}
 
-          <button onClick={() => setPrediction(4)}>4 Runs</button>
-          <button onClick={() => setPrediction(6)}>6 Runs</button>
-          <button onClick={() => setPrediction(10)}>10 Runs</button>
-
-          {prediction !== null && (
+          {prediction && (
             <>
               <h3>Your Prediction: {prediction} Runs</h3>
               <button onClick={submitPrediction}>
@@ -282,7 +335,6 @@ function App() {
         </div>
 
         <h2>Fan Chat</h2>
-
         <div className="match">
           {messages.map((msg, index) => (
             <p key={index}>
@@ -296,36 +348,27 @@ function App() {
             value={chatInput}
             onChange={e => setChatInput(e.target.value)}
             onKeyDown={e => {
-              if (e.key === "Enter") sendMessage()
+              if (e.key === "Enter") sendMessage();
             }}
           />
-
           <button onClick={sendMessage}>Send Message</button>
         </div>
 
         <h2>AI Cricket Assistant</h2>
-
         <div className="match">
           <input
             placeholder="Ask about the match..."
             value={aiQuestion}
             onChange={e => setAiQuestion(e.target.value)}
           />
-
           <button onClick={askAI}>Ask the Match AI</button>
-
-          {aiAnswer && (
-            <div>
-              <h3>AI Answer:</h3>
-              <p>{aiAnswer}</p>
-            </div>
-          )}
+          {aiAnswer && <p>{aiAnswer}</p>}
         </div>
       </main>
 
       <footer>© 2026 Krikbuzz Live</footer>
     </div>
-  )
+  );
 }
 
-export default App
+export default App;
