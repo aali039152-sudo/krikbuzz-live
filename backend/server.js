@@ -18,7 +18,7 @@ const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET;
-const MATCH_ID = "demo-match-4node server.js";
+const MATCH_ID = "demo-match-4";
 
 if (!process.env.MONGODB_URI || !JWT_SECRET) {
   console.error("MongoDB URI or JWT_SECRET missing in .env");
@@ -31,18 +31,16 @@ const allowedOrigins = [
 ].filter(Boolean);
 
 app.use(cors({
-  origin: allowedOrigins,
+  origin: true,
   methods: ["GET", "POST"]
 }));
-
 app.use(express.json({ limit: "20kb" }));
 
 const io = new Server(server, {
   cors: {
-    origin: allowedOrigins,
-    methods: ["GET", "POST"]
-  }
-});
+  origin: true,
+  methods: ["GET", "POST"]
+}});
 
 // ===============================
 // HEALTH CHECK
