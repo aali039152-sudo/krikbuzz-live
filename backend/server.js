@@ -31,16 +31,20 @@ const allowedOrigins = [
 ].filter(Boolean);
 
 app.use(cors({
-  origin: true,
-  methods: ["GET", "POST"]
+  origin: allowedOrigins,
+  methods: ["GET", "POST", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
 }));
+
 app.use(express.json({ limit: "20kb" }));
 
 const io = new Server(server, {
   cors: {
-  origin: true,
-  methods: ["GET", "POST"]
-}});
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+    allowedHeaders: ["Content-Type", "Authorization"]
+  }
+});
 
 // ===============================
 // HEALTH CHECK
